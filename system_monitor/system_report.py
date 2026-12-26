@@ -12,4 +12,4 @@ def report():
     return text
 
 
-print(report)
+print(report())
