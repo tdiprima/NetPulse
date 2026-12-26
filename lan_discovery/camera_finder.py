@@ -2,10 +2,9 @@
 Detect Hidden Cameras on Your WiFi
 Paranoid? You should be.
 
-Finds *network* cameras (IP cams on the LAN) by MAC vendor.
-A laptop's built-in webcam has no IP or MAC, so it never shows up here.
+Finds network cameras (IP cams on the LAN) by MAC vendor.
 
-Run as root:  sudo python my_scapy1.py [ip_range]
+Run as root:  sudo python camera_finder.py [ip_range]
 """
 
 import sys
