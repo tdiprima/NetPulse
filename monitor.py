@@ -1,5 +1,7 @@
 import collections
 import logging
+import platform
+import subprocess
 import threading
 import time
 
@@ -8,6 +10,8 @@ import psutil
 from config import MAX_HISTORY_POINTS
 
 logger = logging.getLogger(__name__)
+
+NETSTAT_TIMEOUT_SECONDS = 5
 
 
 class BandwidthTracker:
@@ -120,11 +124,40 @@ def get_active_connections() -> list[dict]:
     return connections
 
 
+def _read_macos_byte_totals() -> tuple[int, int] | None:
+    """Return (sent, received) summed over all interfaces, or None on failure.
+
+    macOS gives psutil byte counters that wrap to zero every 4 GiB per
+    interface. `netstat` gets the full values.
+    """
+    try:
+        result = subprocess.run(
+            ["netstat", "-ibn"],
+            capture_output=True,
+            text=True,
+            timeout=NETSTAT_TIMEOUT_SECONDS,
+            check=True,
+        )
+        # One <Link#N> row per interface. Index from the right, because the
+        # Address column can be blank: ... Ibytes Opkts Oerrs Obytes Coll
+        rows = [line.split() for line in result.stdout.splitlines() if "<Link#" in line]
+        if not rows:
+            raise ValueError("no interface rows in output")
+        return sum(int(row[-2]) for row in rows), sum(int(row[-5]) for row in rows)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as err:
+        logger.warning("Could not read netstat, byte totals may be too low: %s", err)
+        return None
+
+
 def get_traffic_totals() -> dict:
     counters = psutil.net_io_counters()
+    bytes_sent, bytes_recv = counters.bytes_sent, counters.bytes_recv
+    if platform.system() == "Darwin":
+        bytes_sent, bytes_recv = _read_macos_byte_totals() or (bytes_sent, bytes_recv)
+
     return {
-        "bytes_sent": counters.bytes_sent,
-        "bytes_recv": counters.bytes_recv,
+        "bytes_sent": bytes_sent,
+        "bytes_recv": bytes_recv,
         "packets_sent": counters.packets_sent,
         "packets_recv": counters.packets_recv,
         "errors_in": counters.errin,

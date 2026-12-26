@@ -45,6 +45,34 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(conn["process"], "")
 
 
+class TrafficTotalsTests(unittest.TestCase):
+    NETSTAT = """\
+Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll
+lo0        16384 <Link#1>                            10     0        100       10     0        200     0
+lo0        16384 127           127.0.0.1             10     -        100       10     -        200     -
+en0        1500  <Link#6>    1e:9d:6c:58:96:20 23982120     0 30117559900  4257977     0 1296204768     0
+"""
+
+    def _totals(self, **run_patch):
+        wrapped = SimpleNamespace(
+            bytes_sent=1, bytes_recv=2, packets_sent=0, packets_recv=0,
+            errin=0, errout=0, dropin=0, dropout=0,
+        )
+        with patch.object(monitor.platform, "system", return_value="Darwin"), \
+                patch.object(psutil, "net_io_counters", return_value=wrapped), \
+                patch.object(monitor.subprocess, "run", **run_patch):
+            totals = monitor.get_traffic_totals()
+        return totals["bytes_sent"], totals["bytes_recv"]
+
+    def test_macos_uses_full_netstat_counters(self):
+        output = SimpleNamespace(stdout=self.NETSTAT)
+        self.assertEqual(self._totals(return_value=output), (1296204968, 30117560000))
+
+    def test_macos_falls_back_to_psutil(self):
+        with self.assertLogs("monitor", "WARNING"):
+            self.assertEqual(self._totals(side_effect=FileNotFoundError), (1, 2))
+
+
 class BandwidthTests(unittest.TestCase):
     def test_concurrent_samples_do_not_interleave(self):
         active = threading.Lock()
