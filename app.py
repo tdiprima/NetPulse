@@ -34,6 +34,7 @@ app.secret_key = SECRET_KEY
 bandwidth_tracker = BandwidthTracker()
 cached_devices: list[dict] = []
 devices_lock = threading.Lock()
+scan_lock = threading.Lock()
 
 
 def bandwidth_collection_loop():
@@ -62,12 +63,20 @@ def api_devices():
 @app.route("/api/devices/scan", methods=["POST"])
 def api_scan_devices():
     global cached_devices
-    network = SCAN_NETWORK
-    if network == "192.168.1.0/24":
-        network = guess_network_cidr()
-    devices = scan_network(network)
-    with devices_lock:
-        cached_devices = devices
+    if scan_lock.acquire(blocking=False):
+        try:
+            network = SCAN_NETWORK
+            if network == "192.168.1.0/24":
+                network = guess_network_cidr()
+            devices = scan_network(network)
+            with devices_lock:
+                cached_devices = devices
+        finally:
+            scan_lock.release()
+    else:
+        # A scan is already running: wait for it and share its result.
+        with scan_lock, devices_lock:
+            devices = cached_devices
     return jsonify({"count": len(devices), "devices": devices})
 
 

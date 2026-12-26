@@ -46,13 +46,14 @@ def list_hosts(network: str) -> list[str]:
     if parsed.version != 4:
         raise ValueError(f"Only IPv4 networks are supported, got {network!r}")
 
-    hosts = [str(host) for host in parsed.hosts()]
-    if len(hosts) > MAX_SWEEP_HOSTS:
+    # Count before expanding: a /8 would build 16M strings first.
+    host_count = parsed.num_addresses - 2  # Minus network and broadcast.
+    if host_count > MAX_SWEEP_HOSTS:
         raise ValueError(
-            f"Network {network} has {len(hosts)} hosts, "
+            f"Network {network} has {host_count} hosts, "
             f"above the {MAX_SWEEP_HOSTS} host sweep limit"
         )
-    return hosts
+    return [str(host) for host in parsed.hosts()]
 
 
 def ping_host(ip_address: str, timeout_seconds: float) -> bool:

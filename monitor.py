@@ -1,5 +1,6 @@
 import collections
 import logging
+import threading
 import time
 
 import psutil
@@ -15,42 +16,45 @@ class BandwidthTracker:
         self._history: list[dict] = []
         self._prev_counters = None
         self._prev_time = None
+        self._lock = threading.Lock()
 
     def sample(self) -> dict:
-        counters = psutil.net_io_counters()
-        now = time.time()
+        with self._lock:
+            counters = psutil.net_io_counters()
+            now = time.time()
 
-        if self._prev_counters is None:
+            if self._prev_counters is None:
+                self._prev_counters = counters
+                self._prev_time = now
+                return {"upload_speed": 0.0, "download_speed": 0.0, "timestamp": now}
+
+            elapsed = now - self._prev_time
+            if elapsed <= 0:
+                elapsed = 1.0
+
+            bytes_sent_delta = counters.bytes_sent - self._prev_counters.bytes_sent
+            bytes_recv_delta = counters.bytes_recv - self._prev_counters.bytes_recv
+
+            upload_kbps = (bytes_sent_delta / 1024) / elapsed
+            download_kbps = (bytes_recv_delta / 1024) / elapsed
+
             self._prev_counters = counters
             self._prev_time = now
-            return {"upload_speed": 0.0, "download_speed": 0.0, "timestamp": now}
 
-        elapsed = now - self._prev_time
-        if elapsed <= 0:
-            elapsed = 1.0
+            point = {
+                "upload_speed": round(upload_kbps, 2),
+                "download_speed": round(download_kbps, 2),
+                "timestamp": now,
+            }
+            self._history.append(point)
+            if len(self._history) > self._max_points:
+                self._history = self._history[-self._max_points:]
 
-        bytes_sent_delta = counters.bytes_sent - self._prev_counters.bytes_sent
-        bytes_recv_delta = counters.bytes_recv - self._prev_counters.bytes_recv
-
-        upload_kbps = (bytes_sent_delta / 1024) / elapsed
-        download_kbps = (bytes_recv_delta / 1024) / elapsed
-
-        self._prev_counters = counters
-        self._prev_time = now
-
-        point = {
-            "upload_speed": round(upload_kbps, 2),
-            "download_speed": round(download_kbps, 2),
-            "timestamp": now,
-        }
-        self._history.append(point)
-        if len(self._history) > self._max_points:
-            self._history = self._history[-self._max_points:]
-
-        return point
+            return point
 
     def get_history(self) -> list[dict]:
-        return list(self._history)
+        with self._lock:
+            return list(self._history)
 
 
 def get_interface_stats() -> list[dict]:
