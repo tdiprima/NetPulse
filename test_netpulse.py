@@ -56,14 +56,15 @@ utun4*     1400  <Link#18>                      1505326     0 1321923494   59505
 
     def _totals(self, **run_patch):
         wrapped = SimpleNamespace(
-            bytes_sent=1, bytes_recv=2, packets_sent=0, packets_recv=0,
+            bytes_sent=1, bytes_recv=2, packets_sent=7, packets_recv=0,
             errin=0, errout=0, dropin=0, dropout=0,
         )
         with patch.object(monitor.platform, "system", return_value="Darwin"), \
-                patch.object(psutil, "net_io_counters", side_effect=lambda pernic=False:
-                             {"en0": wrapped, "lo0": wrapped} if pernic else wrapped), \
+                patch.object(psutil, "net_io_counters",
+                             return_value={"en0": wrapped, "lo0": wrapped}), \
                 patch.object(monitor.subprocess, "run", **run_patch):
             totals = monitor.get_traffic_totals()
+        self.assertEqual(totals["packets_sent"], 7)  # en0 only, not lo0
         return totals["bytes_sent"], totals["bytes_recv"]
 
     def test_macos_uses_full_netstat_counters_of_physical_interfaces(self):
@@ -86,7 +87,8 @@ class BandwidthTests(unittest.TestCase):
             return 0, 0
 
         tracker = monitor.BandwidthTracker()
-        with patch.object(monitor, "_read_byte_totals", side_effect=counters), \
+        with patch.object(monitor, "MIN_SAMPLE_SECONDS", 0), \
+                patch.object(monitor, "_read_byte_totals", side_effect=counters), \
                 ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda _: tracker.sample(), range(8)))
         self.assertEqual(len(tracker.get_history()), 7)
@@ -94,12 +96,21 @@ class BandwidthTests(unittest.TestCase):
     def test_speeds_are_separate_and_never_negative(self):
         tracker = monitor.BandwidthTracker()
         totals = [(0, 0), (1024, 4096), (0, 0)]
-        with patch.object(monitor, "_read_byte_totals", side_effect=totals):
+        with patch.object(monitor, "MIN_SAMPLE_SECONDS", 0), \
+                patch.object(monitor, "_read_byte_totals", side_effect=totals):
             tracker.sample()
             rising, dropped = tracker.sample(), tracker.sample()
         self.assertGreater(rising["upload_speed"], 0)
         self.assertGreater(rising["download_speed"], rising["upload_speed"])
         self.assertEqual((dropped["upload_speed"], dropped["download_speed"]), (0.0, 0.0))
+
+    def test_early_sample_returns_last_point(self):
+        tracker = monitor.BandwidthTracker()
+        with patch.object(monitor, "_read_byte_totals", return_value=(0, 0)) as read:
+            first, early = tracker.sample(), tracker.sample()
+        read.assert_called_once()
+        self.assertEqual((early["upload_speed"], tracker.get_history()), (0.0, []))
+        self.assertEqual(first["download_speed"], 0.0)
 
 
 class ScanTests(unittest.TestCase):

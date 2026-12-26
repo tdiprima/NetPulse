@@ -13,6 +13,9 @@ logger = logging.getLogger(__name__)
 
 NETSTAT_TIMEOUT_SECONDS = 5
 
+# A speed measured over a shorter window than this is mostly noise.
+MIN_SAMPLE_SECONDS = 0.5
+
 # Loopback counts every byte as both sent and received. A tunnel repeats bytes
 # that the physical interface under it already counted.
 SKIPPED_INTERFACE_PREFIXES = ("lo", "utun", "tun", "tap", "ipsec", "ppp", "wg", "gif", "stf")
@@ -28,15 +31,22 @@ class BandwidthTracker:
 
     def sample(self) -> dict:
         with self._lock:
-            counters = _read_byte_totals()
             now = time.time()
+            idle = {"upload_speed": 0.0, "download_speed": 0.0, "timestamp": now}
 
             if self._prev_counters is None:
-                self._prev_counters = counters
+                self._prev_counters = _read_byte_totals()
                 self._prev_time = now
-                return {"upload_speed": 0.0, "download_speed": 0.0, "timestamp": now}
+                return idle
 
+            # The background loop and the API both sample. A call that comes
+            # too soon gets the last point, not a new one from a tiny window.
+            # A negative value means the clock went back: sample again.
             elapsed = now - self._prev_time
+            if 0 <= elapsed < MIN_SAMPLE_SECONDS:
+                return self._history[-1] if self._history else idle
+
+            counters = _read_byte_totals()
             if elapsed <= 0:
                 elapsed = 1.0
 
@@ -161,27 +171,31 @@ def _read_byte_totals() -> tuple[int, int]:
         totals = _read_macos_byte_totals()
         if totals:
             return totals
-    counted = [
+    counted = _read_counted_interfaces()
+    return sum(c.bytes_sent for c in counted), sum(c.bytes_recv for c in counted)
+
+
+def _read_counted_interfaces() -> list:
+    return [
         counters
         for name, counters in psutil.net_io_counters(pernic=True).items()
         if not name.startswith(SKIPPED_INTERFACE_PREFIXES)
     ]
-    return sum(c.bytes_sent for c in counted), sum(c.bytes_recv for c in counted)
 
 
 def get_traffic_totals() -> dict:
-    counters = psutil.net_io_counters()
+    counted = _read_counted_interfaces()
     bytes_sent, bytes_recv = _read_byte_totals()
 
     return {
         "bytes_sent": bytes_sent,
         "bytes_recv": bytes_recv,
-        "packets_sent": counters.packets_sent,
-        "packets_recv": counters.packets_recv,
-        "errors_in": counters.errin,
-        "errors_out": counters.errout,
-        "drops_in": counters.dropin,
-        "drops_out": counters.dropout,
+        "packets_sent": sum(c.packets_sent for c in counted),
+        "packets_recv": sum(c.packets_recv for c in counted),
+        "errors_in": sum(c.errin for c in counted),
+        "errors_out": sum(c.errout for c in counted),
+        "drops_in": sum(c.dropin for c in counted),
+        "drops_out": sum(c.dropout for c in counted),
     }
 
 
