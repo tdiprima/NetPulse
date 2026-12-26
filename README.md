@@ -23,8 +23,6 @@ The dashboard refreshes every two seconds.
 Install dependencies:
 
 ```bash
-pip install -r requirements.txt
-# or
 uv sync
 ```
 
