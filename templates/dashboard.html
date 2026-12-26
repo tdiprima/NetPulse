@@ -255,7 +255,7 @@ function drawChart() {
 
   const w = rect.width;
   const h = rect.height;
-  const pad = { top: 10, right: 10, bottom: 25, left: 50 };
+  const pad = { top: 24, right: 10, bottom: 25, left: 50 };
   const plotW = w - pad.left - pad.right;
   const plotH = h - pad.top - pad.bottom;
 
@@ -284,8 +284,8 @@ function drawChart() {
 
   ctx.fillStyle = "#8b8fa3";
   ctx.font = "10px -apple-system, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("KB/s", pad.left - 8, pad.top - 2);
+  ctx.textAlign = "right";
+  ctx.fillText("KB/s", pad.left - 8, 10);
 
   function drawLine(data, color) {
     if (data.length < 2) return;
@@ -404,7 +404,7 @@ async function updateInterfaces() {
     return '<tr>' +
       '<td class="mono">' + escapeHTML(iface.name) + '</td>' +
       '<td><span class="tag ' + statusClass + '">' + statusText + '</span></td>' +
-      '<td>' + (iface.speed_mbps || "—") + ' Mbps</td>' +
+      '<td>' + (iface.speed_mbps ? iface.speed_mbps + " Mbps" : "—") + '</td>' +
       '<td>' + iface.mtu + '</td>' +
       '<td class="mono">' + escapeHTML(addr) + '</td>' +
       '</tr>';
@@ -418,8 +418,9 @@ async function updateConnections() {
   document.getElementById("conn-count").textContent = data.length;
   const tbody = document.getElementById("conn-table");
 
+  // This page's own connection is always listed, so empty means access was denied.
   if (data.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No connections</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Access denied — run with sudo to see connections</td></tr>';
     return;
   }
 
