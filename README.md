@@ -74,8 +74,6 @@ Example API response from `/api/devices/scan`:
 **Install dependencies:**
 
 ```bash
-pip install -r requirements.txt
-# or
 uv sync
 ```
 
@@ -111,7 +109,5 @@ NETPULSE_NETWORK="10.0.0.0/24" NETPULSE_PORT=8080 sudo -E python app.py
 - **[Scapy](https://scapy.net/)** — ARP packet crafting and network device discovery
 - **[psutil](https://github.com/giampaolo/psutil)** — cross-platform system and network statistics
 - **HTML5 Canvas** — zero-dependency bandwidth chart rendering
-
-<!-- "pihole" is real device name (Pi-hole DNS ad-blocker, common Raspberry Pi use). Niche jargon -->
 
 <br>
