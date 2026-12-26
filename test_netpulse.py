@@ -51,6 +51,7 @@ Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkt
 lo0        16384 <Link#1>                            10     0        100       10     0        200     0
 lo0        16384 127           127.0.0.1             10     -        100       10     -        200     -
 en0        1500  <Link#6>    1e:9d:6c:58:96:20 23982120     0 30117559900  4257977     0 1296204768     0
+utun4*     1400  <Link#18>                      1505326     0 1321923494   595053     0  119010468     0
 """
 
     def _totals(self, **run_patch):
@@ -59,14 +60,15 @@ en0        1500  <Link#6>    1e:9d:6c:58:96:20 23982120     0 30117559900  42579
             errin=0, errout=0, dropin=0, dropout=0,
         )
         with patch.object(monitor.platform, "system", return_value="Darwin"), \
-                patch.object(psutil, "net_io_counters", return_value=wrapped), \
+                patch.object(psutil, "net_io_counters", side_effect=lambda pernic=False:
+                             {"en0": wrapped, "lo0": wrapped} if pernic else wrapped), \
                 patch.object(monitor.subprocess, "run", **run_patch):
             totals = monitor.get_traffic_totals()
         return totals["bytes_sent"], totals["bytes_recv"]
 
-    def test_macos_uses_full_netstat_counters(self):
+    def test_macos_uses_full_netstat_counters_of_physical_interfaces(self):
         output = SimpleNamespace(stdout=self.NETSTAT)
-        self.assertEqual(self._totals(return_value=output), (1296204968, 30117560000))
+        self.assertEqual(self._totals(return_value=output), (1296204768, 30117559900))
 
     def test_macos_falls_back_to_psutil(self):
         with self.assertLogs("monitor", "WARNING"):
@@ -81,13 +83,23 @@ class BandwidthTests(unittest.TestCase):
             self.assertTrue(active.acquire(blocking=False), "sample() overlapped")
             time.sleep(0.01)
             active.release()
-            return SimpleNamespace(bytes_sent=0, bytes_recv=0)
+            return 0, 0
 
         tracker = monitor.BandwidthTracker()
-        with patch.object(psutil, "net_io_counters", side_effect=counters), \
+        with patch.object(monitor, "_read_byte_totals", side_effect=counters), \
                 ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda _: tracker.sample(), range(8)))
         self.assertEqual(len(tracker.get_history()), 7)
+
+    def test_speeds_are_separate_and_never_negative(self):
+        tracker = monitor.BandwidthTracker()
+        totals = [(0, 0), (1024, 4096), (0, 0)]
+        with patch.object(monitor, "_read_byte_totals", side_effect=totals):
+            tracker.sample()
+            rising, dropped = tracker.sample(), tracker.sample()
+        self.assertGreater(rising["upload_speed"], 0)
+        self.assertGreater(rising["download_speed"], rising["upload_speed"])
+        self.assertEqual((dropped["upload_speed"], dropped["download_speed"]), (0.0, 0.0))
 
 
 class ScanTests(unittest.TestCase):

@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 
 NETSTAT_TIMEOUT_SECONDS = 5
 
+# Loopback counts every byte as both sent and received. A tunnel repeats bytes
+# that the physical interface under it already counted.
+SKIPPED_INTERFACE_PREFIXES = ("lo", "utun", "tun", "tap", "ipsec", "ppp", "wg", "gif", "stf")
+
 
 class BandwidthTracker:
     def __init__(self, max_points: int = MAX_HISTORY_POINTS):
@@ -24,7 +28,7 @@ class BandwidthTracker:
 
     def sample(self) -> dict:
         with self._lock:
-            counters = psutil.net_io_counters()
+            counters = _read_byte_totals()
             now = time.time()
 
             if self._prev_counters is None:
@@ -36,8 +40,9 @@ class BandwidthTracker:
             if elapsed <= 0:
                 elapsed = 1.0
 
-            bytes_sent_delta = counters.bytes_sent - self._prev_counters.bytes_sent
-            bytes_recv_delta = counters.bytes_recv - self._prev_counters.bytes_recv
+            # Totals drop when a counter wraps or an interface goes away.
+            bytes_sent_delta = max(0, counters[0] - self._prev_counters[0])
+            bytes_recv_delta = max(0, counters[1] - self._prev_counters[1])
 
             upload_kbps = (bytes_sent_delta / 1024) / elapsed
             download_kbps = (bytes_recv_delta / 1024) / elapsed
@@ -125,10 +130,10 @@ def get_active_connections() -> list[dict]:
 
 
 def _read_macos_byte_totals() -> tuple[int, int] | None:
-    """Return (sent, received) summed over all interfaces, or None on failure.
+    """Return (sent, received) summed over counted interfaces, or None on failure.
 
     macOS gives psutil byte counters that wrap to zero every 4 GiB per
-    interface. `netstat` gets the full values.
+    interface and move in 1 KiB steps. `netstat` gets the full, exact values.
     """
     try:
         result = subprocess.run(
@@ -141,6 +146,7 @@ def _read_macos_byte_totals() -> tuple[int, int] | None:
         # One <Link#N> row per interface. Index from the right, because the
         # Address column can be blank: ... Ibytes Opkts Oerrs Obytes Coll
         rows = [line.split() for line in result.stdout.splitlines() if "<Link#" in line]
+        rows = [row for row in rows if not row[0].startswith(SKIPPED_INTERFACE_PREFIXES)]
         if not rows:
             raise ValueError("no interface rows in output")
         return sum(int(row[-2]) for row in rows), sum(int(row[-5]) for row in rows)
@@ -149,11 +155,23 @@ def _read_macos_byte_totals() -> tuple[int, int] | None:
         return None
 
 
+def _read_byte_totals() -> tuple[int, int]:
+    """Return (sent, received) summed over physical interfaces."""
+    if platform.system() == "Darwin":
+        totals = _read_macos_byte_totals()
+        if totals:
+            return totals
+    counted = [
+        counters
+        for name, counters in psutil.net_io_counters(pernic=True).items()
+        if not name.startswith(SKIPPED_INTERFACE_PREFIXES)
+    ]
+    return sum(c.bytes_sent for c in counted), sum(c.bytes_recv for c in counted)
+
+
 def get_traffic_totals() -> dict:
     counters = psutil.net_io_counters()
-    bytes_sent, bytes_recv = counters.bytes_sent, counters.bytes_recv
-    if platform.system() == "Darwin":
-        bytes_sent, bytes_recv = _read_macos_byte_totals() or (bytes_sent, bytes_recv)
+    bytes_sent, bytes_recv = _read_byte_totals()
 
     return {
         "bytes_sent": bytes_sent,
