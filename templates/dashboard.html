@@ -230,8 +230,8 @@
     <h2>Active Connections <span class="badge" id="conn-count">0</span></h2>
     <div class="scroll-box">
       <table>
-        <thead><tr><th>Proto</th><th>Local</th><th>Remote</th><th>Status</th><th>PID</th></tr></thead>
-        <tbody id="conn-table"><tr><td colspan="5" class="empty-state">Loading...</td></tr></tbody>
+        <thead><tr><th>Proto</th><th>Local</th><th>Remote</th><th>Status</th><th>PID</th><th>Process</th></tr></thead>
+        <tbody id="conn-table"><tr><td colspan="6" class="empty-state">Loading...</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -329,12 +329,17 @@ function drawChart() {
   ctx.fillText("Upload", pad.left + 104, legendY - 3);
 }
 
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, function(c) { return "&#" + c.charCodeAt(0) + ";"; });
+}
+
 function statusTag(status) {
+  if (status === "NONE") return "—"; // UDP sockets have no state
   if (status === "ESTABLISHED") return '<span class="tag tag-est">EST</span>';
   if (status === "LISTEN") return '<span class="tag tag-listen">LISTEN</span>';
   if (status === "TIME_WAIT") return '<span class="tag tag-other">TIME_WAIT</span>';
   if (status === "CLOSE_WAIT") return '<span class="tag tag-other">CLOSE_WAIT</span>';
-  return '<span class="tag tag-other">' + status + '</span>';
+  return '<span class="tag tag-other">' + escapeHTML(status) + '</span>';
 }
 
 async function fetchJSON(url, opts) {
@@ -397,11 +402,11 @@ async function updateInterfaces() {
       .join(", ") || "—";
 
     return '<tr>' +
-      '<td class="mono">' + iface.name + '</td>' +
+      '<td class="mono">' + escapeHTML(iface.name) + '</td>' +
       '<td><span class="tag ' + statusClass + '">' + statusText + '</span></td>' +
       '<td>' + (iface.speed_mbps || "—") + ' Mbps</td>' +
       '<td>' + iface.mtu + '</td>' +
-      '<td class="mono">' + addr + '</td>' +
+      '<td class="mono">' + escapeHTML(addr) + '</td>' +
       '</tr>';
   }).join("");
 }
@@ -414,7 +419,7 @@ async function updateConnections() {
   const tbody = document.getElementById("conn-table");
 
   if (data.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No connections</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No connections</td></tr>';
     return;
   }
 
@@ -423,10 +428,11 @@ async function updateConnections() {
     const protoClass = conn.type === "TCP" ? "tag-tcp" : "tag-udp";
     return '<tr>' +
       '<td><span class="tag ' + protoClass + '">' + conn.type + '</span></td>' +
-      '<td class="mono">' + conn.local_addr + '</td>' +
-      '<td class="mono">' + (conn.remote_addr || "—") + '</td>' +
+      '<td class="mono">' + escapeHTML(conn.local_addr) + '</td>' +
+      '<td class="mono">' + escapeHTML(conn.remote_addr || "—") + '</td>' +
       '<td>' + statusTag(conn.status) + '</td>' +
-      '<td>' + (conn.pid || "—") + '</td>' +
+      '<td>' + (conn.pid ?? "—") + '</td>' +
+      '<td>' + escapeHTML(conn.process || "—") + '</td>' +
       '</tr>';
   }).join("");
 }
@@ -453,10 +459,10 @@ async function scanDevices() {
 
   tbody.innerHTML = data.devices.map(function(dev) {
     return '<tr>' +
-      '<td class="mono">' + dev.ip + '</td>' +
-      '<td class="mono">' + dev.mac + '</td>' +
-      '<td>' + dev.vendor + '</td>' +
-      '<td>' + (dev.hostname || "—") + '</td>' +
+      '<td class="mono">' + escapeHTML(dev.ip) + '</td>' +
+      '<td class="mono">' + escapeHTML(dev.mac) + '</td>' +
+      '<td>' + escapeHTML(dev.vendor) + '</td>' +
+      '<td>' + escapeHTML(dev.hostname || "—") + '</td>' +
       '</tr>';
   }).join("");
 }

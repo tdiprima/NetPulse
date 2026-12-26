@@ -81,12 +81,23 @@ def get_interface_stats() -> list[dict]:
     return interfaces
 
 
+def _process_name(pid: int | None) -> str:
+    """Return the process name, or "" if it is unknown, gone or off limits."""
+    if pid is None:
+        return ""
+    try:
+        return psutil.Process(pid).name()
+    except psutil.Error:
+        return ""
+
+
 def get_active_connections() -> list[dict]:
     connections = []
+    process_names: dict[int | None, str] = {}
     try:
         for conn in psutil.net_connections(kind="inet"):
-            if conn.status == "NONE":
-                continue
+            if conn.pid not in process_names:
+                process_names[conn.pid] = _process_name(conn.pid)
 
             entry = {
                 "fd": conn.fd,
@@ -96,6 +107,7 @@ def get_active_connections() -> list[dict]:
                 "remote_addr": f"{conn.raddr.ip}:{conn.raddr.port}" if conn.raddr else "",
                 "status": conn.status,
                 "pid": conn.pid,
+                "process": process_names[conn.pid],
             }
             connections.append(entry)
     except psutil.AccessDenied:

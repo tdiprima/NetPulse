@@ -94,14 +94,16 @@ def lookup_vendor(mac_address: str) -> str:
     if not normalized:
         return UNKNOWN_VENDOR
 
+    # Known prefixes first: QEMU/KVM's 52:54:00 is itself locally administered.
+    prefix = normalized[:8]
+    vendor = COMMON_VENDORS.get(prefix)
+    if vendor is not None:
+        return vendor
+
     # A randomized MAC carries no vendor information at all, so reporting
     # "Unknown" here is misleading — say why it is unknowable.
     if is_locally_administered(normalized):
         return RANDOMIZED_VENDOR
 
-    prefix = normalized[:8]
-    vendor = COMMON_VENDORS.get(prefix)
-    if vendor is None:
-        logger.debug("No vendor match for MAC prefix %s", prefix)
-        return UNKNOWN_VENDOR
-    return vendor
+    logger.debug("No vendor match for MAC prefix %s", prefix)
+    return UNKNOWN_VENDOR

@@ -14,8 +14,6 @@ SCAN_MAX_WORKERS = int(os.environ.get("NETPULSE_SCAN_WORKERS", "64"))
 BANDWIDTH_INTERVAL = float(os.environ.get("NETPULSE_BW_INTERVAL", "1.0"))
 MAX_HISTORY_POINTS = int(os.environ.get("NETPULSE_MAX_HISTORY", "120"))
 
-OUI_LOOKUP_ENABLED = os.environ.get("NETPULSE_OUI_LOOKUP", "true").lower() == "true"
-
 if SCAN_PING_TIMEOUT <= 0:
     raise ValueError("NETPULSE_PING_TIMEOUT must be greater than 0")
 
