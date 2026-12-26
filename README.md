@@ -62,9 +62,10 @@ Customize everything through environment variables:
 
 ## 🛠️ Tech Stack
 
-- **[Flask](https://flask.palletsprojects.com/)** — web server and REST API.
-- **[Scapy](https://scapy.net/)** — network discovery.
+- **[Flask](https://github.com/pallets/flask/)** — web server and REST API.
+- **[Scapy](https://github.com/secdev/scapy)** — network discovery.
 - **[psutil](https://github.com/giampaolo/psutil)** — network and system statistics.
+- **[socket](https://docs.python.org/3/library/socket.html)** — networking interface.
 - **HTML5 Canvas** — live bandwidth charts.
 
 <br>
