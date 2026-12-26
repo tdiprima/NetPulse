@@ -448,10 +448,14 @@ async function scanDevices() {
   btn.disabled = false;
   btn.textContent = "Scan";
 
-  if (!data) return;
+  const tbody = document.getElementById("device-table");
+  if (!data) {
+    document.getElementById("device-count").textContent = "—";
+    tbody.innerHTML = '<tr><td colspan="4" class="empty-state">Scan failed — see the server log</td></tr>';
+    return;
+  }
 
   document.getElementById("device-count").textContent = data.count;
-  const tbody = document.getElementById("device-table");
 
   if (data.devices.length === 0) {
     tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No devices found (may need sudo)</td></tr>';

@@ -13,6 +13,7 @@ import psutil
 import app
 import monitor
 import ping_sweep
+import scanner
 from vendors import RANDOMIZED_VENDOR, UNKNOWN_VENDOR, lookup_vendor
 
 
@@ -87,6 +88,60 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(first.result(5), expected)
             self.assertEqual(second.result(5), expected)
         scan.assert_called_once()
+
+    def test_failed_scan_is_an_error_for_everyone_then_recovers(self):
+        started, finish = threading.Event(), threading.Event()
+
+        def crash(_network):
+            started.set()
+            finish.wait(5)
+            raise RuntimeError("boom")
+
+        def post():
+            return app.app.test_client().post("/api/devices/scan")
+
+        with patch.object(app, "scan_network", side_effect=crash) as scan, \
+                patch.object(app, "guess_network_cidr", return_value="192.168.1.0/24"), \
+                patch.object(app, "cached_devices", [{"ip": "192.168.1.9"}]), \
+                self.assertLogs("app", "ERROR"), \
+                ThreadPoolExecutor(2) as pool:
+            first = pool.submit(post)
+            self.assertTrue(started.wait(5))
+            second = pool.submit(post)
+            time.sleep(0.1)  # Let the second request reach the lock.
+            finish.set()
+            for response in (first.result(5), second.result(5)):
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn("boom", response.get_data(as_text=True))
+            scan.assert_called_once()
+
+            scan.side_effect = None
+            scan.return_value = []
+            self.assertEqual(post().status_code, 200)
+
+
+class ScanTimeLimitTests(unittest.TestCase):
+    def test_broadcast_arp_skips_huge_network(self):
+        with patch.object(scanner.os, "geteuid", return_value=0), \
+                patch("scapy.all.srp", return_value=([], [])) as srp:
+            scanner.scan_network_arp("10.0.0.0/8")
+            srp.assert_not_called()
+            scanner.scan_network_arp("10.0.0.0/20")
+            srp.assert_called_once()
+
+    def test_slow_hostname_is_abandoned(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def resolve(ip):
+            if ip == "192.168.1.2":
+                release.wait(5)
+            return "name"
+
+        with patch.object(scanner, "_resolve_hostname", side_effect=resolve), \
+                patch.object(scanner, "HOSTNAME_LOOKUP_DEADLINE_SECONDS", 0.2):
+            names = scanner._resolve_hostnames(["192.168.1.1", "192.168.1.2"])
+        self.assertEqual(names, {"192.168.1.1": "name", "192.168.1.2": ""})
 
 
 class ListHostsTests(unittest.TestCase):

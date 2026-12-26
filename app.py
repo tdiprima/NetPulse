@@ -35,6 +35,7 @@ bandwidth_tracker = BandwidthTracker()
 cached_devices: list[dict] = []
 devices_lock = threading.Lock()
 scan_lock = threading.Lock()
+scan_failed = False  # Outcome of the last scan. Guarded by scan_lock.
 
 
 def bandwidth_collection_loop():
@@ -62,8 +63,9 @@ def api_devices():
 
 @app.route("/api/devices/scan", methods=["POST"])
 def api_scan_devices():
-    global cached_devices
+    global cached_devices, scan_failed
     if scan_lock.acquire(blocking=False):
+        failed = True
         try:
             network = SCAN_NETWORK
             if network == "192.168.1.0/24":
@@ -71,12 +73,19 @@ def api_scan_devices():
             devices = scan_network(network)
             with devices_lock:
                 cached_devices = devices
+            failed = False
+        except Exception:
+            logger.exception("Device scan failed")
         finally:
+            scan_failed = failed
             scan_lock.release()
     else:
         # A scan is already running: wait for it and share its result.
         with scan_lock, devices_lock:
-            devices = cached_devices
+            devices, failed = cached_devices, scan_failed
+
+    if failed:
+        return jsonify({"error": "Device scan failed. See the server log."}), 500
     return jsonify({"count": len(devices), "devices": devices})
 
 

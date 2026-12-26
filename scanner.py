@@ -17,7 +17,7 @@ import os
 import socket
 import struct
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Optional
 
 import psutil
@@ -31,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_NETWORK = "192.168.1.0/24"
 HOSTNAME_LOOKUP_WORKERS = 16
+HOSTNAME_LOOKUP_DEADLINE_SECONDS = 10
+
+# Scapy sends one frame per address, so a /8 would take hours. Allows a /20.
+MAX_ARP_HOSTS = 4096
 
 
 def get_local_ip() -> Optional[str]:
@@ -122,6 +126,18 @@ def scan_network_arp(network: str) -> dict[str, str]:
         return {}
 
     try:
+        address_count = ipaddress.ip_network(network, strict=False).num_addresses
+    except ValueError as err:
+        logger.error("Broadcast ARP skipped: %s", err)
+        return {}
+    if address_count > MAX_ARP_HOSTS:
+        logger.warning(
+            "Broadcast ARP skipped: %s has %d addresses, above the %d limit",
+            network, address_count, MAX_ARP_HOSTS,
+        )
+        return {}
+
+    try:
         from scapy.all import ARP, Ether, srp
         from scapy.error import Scapy_Exception
     except ImportError:
@@ -158,14 +174,19 @@ def _resolve_hostname(ip_address: str) -> str:
 
 
 def _resolve_hostnames(ip_addresses: list[str]) -> dict[str, str]:
-    """Reverse-resolve many IPs concurrently, since each lookup can block."""
+    """Reverse-resolve many IPs concurrently, since each lookup can block.
+
+    Lookups still running at the deadline are abandoned and reported as "".
+    """
     if not ip_addresses:
         return {}
 
     workers = max(1, min(HOSTNAME_LOOKUP_WORKERS, len(ip_addresses)))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        hostnames = pool.map(_resolve_hostname, ip_addresses)
-        return dict(zip(ip_addresses, hostnames))
+    pool = ThreadPoolExecutor(max_workers=workers)
+    futures = {ip: pool.submit(_resolve_hostname, ip) for ip in ip_addresses}
+    done, _ = wait(futures.values(), timeout=HOSTNAME_LOOKUP_DEADLINE_SECONDS)
+    pool.shutdown(wait=False, cancel_futures=True)
+    return {ip: future.result() if future in done else "" for ip, future in futures.items()}
 
 
 def _filter_to_network(neighbours: dict[str, str], network: str) -> dict[str, str]:
