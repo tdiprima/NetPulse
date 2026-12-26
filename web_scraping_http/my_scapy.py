@@ -1,5 +1,5 @@
 """
-Auto-Detect WiFi Leeches (Find Who's Using Your Internet)
+Find Who's Using Your Internet
 
 Discovers all active devices on the 192.168.1.x network by sending ARP
 requests to each possible IP address and collecting responses from devices
